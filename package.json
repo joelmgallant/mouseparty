@@ -2,7 +2,7 @@
     "name": "mouseparty-web",
     "private": true,
     "type": "module",
-    "description": "Mouse Party's two pages in TypeScript: the viewer page (web/viewer, built into host_web/) and the Mac app's window (web/window, built into frontend/).",
+    "description": "Mouse Party's two pages in TypeScript: the viewer page (web/viewer, built into host_web/) and the app's window (web/window, built into frontend/).",
     "license": "MIT",
     "engines": {
         "node": ">=24"
@@ -16,9 +16,9 @@
     "devDependencies": {
         "@types/node": "26.6.6",
         "lit": "3.3.3",
-        "lucide": "1.70.0",
-        "prettier": "3.9.10",
+        "lucide": "1.77.0",
+        "prettier": "3.10.1",
         "typescript": "7.0.2",
-        "vite": "8.3.6"
+        "vite": "8.3.8"
     }
 }
