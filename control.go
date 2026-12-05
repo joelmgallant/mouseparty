@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -51,6 +52,12 @@ func (a *App) controlHandler() http.Handler {
 		controlAnswer(w, res)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A DNS-rebinding page reaches 127.0.0.1 under its own name, and is same-origin there, so
+		// it could send the header: the Host must name this Mac's loopback address too
+		if host, ok := controlHostOK(r.Host); !ok {
+			controlAnswer(w, controlResult{403, "not this Mac's address: " + host})
+			return
+		}
 		if r.Header.Get(controlHeader) != "1" {
 			controlAnswer(w, controlResult{403, "missing the " + controlHeader + " header"})
 			return
@@ -93,6 +100,16 @@ func (a *App) controlPlayPath(path string, loop bool) controlResult {
 	return res
 }
 
+// controlHostOK: the host name of a request's Host (its port taken off), and whether it's this
+// Mac's loopback name
+func controlHostOK(hostport string) (string, bool) {
+	host, _, err := net.SplitHostPort(hostport)
+	if err != nil {
+		host = hostport
+	}
+	return host, strings.EqualFold(host, "127.0.0.1") || strings.EqualFold(host, "localhost")
+}
+
 func controlAnswer(w http.ResponseWriter, res controlResult) {
 	key := "status"
 	if res.Status >= 400 {
@@ -114,7 +131,7 @@ func (a *App) startControl() string {
 	if err != nil {
 		return fmt.Sprintf("Another program has 127.0.0.1:%d, the control port: quit it, or set control_port in Edit as Text (%v)", port, err)
 	}
-	srv := &http.Server{Handler: a.controlHandler(), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Handler: a.controlHandler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second}
 	a.control = srv
 	go srv.Serve(l)
 	a.log(fmt.Sprintf("Other apps on this Mac can play and stop at 127.0.0.1:%d", port))

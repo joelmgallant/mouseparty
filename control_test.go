@@ -216,6 +216,29 @@ func TestControlServerRefuses(t *testing.T) {
 		return string(b)
 	}
 
+	// A DNS-rebinding page reaches 127.0.0.1 under its own name, so it can send the header: the
+	// Host must be this Mac's loopback name too
+	withHost := func(host string) int {
+		t.Helper()
+		req, _ := http.NewRequest("POST", srv.URL+"/stop", nil)
+		req.Header.Set(controlHeader, "1")
+		req.Host = host
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	for _, host := range []string{"evil.example", "evil.example:8764"} {
+		if code := withHost(host); code != 403 {
+			t.Errorf("foreign Host %q with the header: %d, want 403", host, code)
+		}
+	}
+	if code := withHost("localhost"); code != 200 {
+		t.Errorf("localhost Host with the header: %d, want 200", code)
+	}
+
 	if code, _, _ := call("POST", "/stop", "", false); code != 403 {
 		t.Errorf("no header: %d", code)
 	}
