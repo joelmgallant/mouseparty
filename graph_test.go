@@ -126,6 +126,27 @@ var windowElsewhere = map[string]string{
 	"Focused":           "the window's focus, as its page sees it: whether a notification is wanted (Linux)",
 }
 
+// controlGraph: what another program on this Mac asks (control.go), walked as windowGraph is.
+// The app's side is unexported (Wails would bind it to the window), so it isn't one of App's methods.
+var controlGraph = []windowCommand{
+	{"controlPlay", windowStates, merge(
+		each([]string{"empty", "nolink"}, "same", "linking", "nolink"),
+		each([]string{"linking"}, "same", "linking", "nolink", "movie", "doc", "between"), // hosting already (the link pending): plays at once
+		each([]string{"ready"}, starting...),
+		each([]string{"countdown", "movie", "doc", "between", "stopping"}, "same", "between", "movie", "doc"),
+	), "the control server's /play: a file's row (added once) from its start, no countdown, looping or once"},
+	{"controlStop", windowStates, merge(each(windowStates, "same"), each(playing, stopped...)), "the control server's /stop: as Stop"},
+}
+
+func controlCommand(name string) windowCommand {
+	for _, c := range controlGraph {
+		if c.Name == name {
+			return c
+		}
+	}
+	panic(name)
+}
+
 // socketDoc: the document up in a socket walk
 const socketDoc = "1700000000000"
 
@@ -753,7 +774,7 @@ func windowWalk(t *testing.T, data []byte) {
 		row := func() int { return c.n(rows+2) - 1 } // -1 and one past the end, too
 		var name string
 		var fn func()
-		switch c.n(14) {
+		switch c.n(15) {
 		case 0, 1: // files dropped, or a download link added
 			var paths []string
 			for range 1 + c.n(3) {
@@ -829,6 +850,19 @@ func windowWalk(t *testing.T, data []byte) {
 				t.Log(err)
 			default:
 				t.Fatal(err)
+			}
+			continue
+		case 13: // another program on this Mac: a file played (looping or once), or Stop
+			if c.n(3) == 0 {
+				cmd := controlCommand("controlStop")
+				step(cmd.Name, func() { a.controlStop() }, cmd.Acts, cmd.To)
+				continue
+			}
+			kind := []string{"clip", "clip2", "song", "pdf"}[c.n(4)]
+			loop := c.n(2) == 0
+			if it := fileItem(files[kind], a.log); it != nil {
+				cmd := controlCommand("controlPlay")
+				step(cmd.Name, func() { a.controlPlayItem(it, loop) }, cmd.Acts, cmd.To)
 			}
 			continue
 		default: // time passes: the app goes on by itself
