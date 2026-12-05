@@ -77,6 +77,121 @@ func TestControlPlay(t *testing.T) {
 	}
 	var state func() string
 	state = func() (s string) { a.wait(func() { s = a.state() }); return }
+	play := func(path string, loop bool) controlResult {
+		t.Helper()
+		it := fileItem(path, a.log)
+		if it == nil {
+			t.Fatal("fileItem refused", path)
+		}
+		var res controlResult
+		a.wait(func() { res = a.controlPlayItem(it, loop) })
+		return res
+	}
+	playedTo := func() (s float64) { a.wait(func() { s = a.playedTo() }); return }
+
+	if res := play(clips[0], true); res.Status != 202 || res.Text != "starting" {
+		t.Fatalf("not hosting yet: %+v", res)
+	}
+	until("hosting, and the first looping", 30, func() bool { return state() == "movie" })
+	a.wait(func() {
+		if len(a.cfg.Queue) != 1 || a.cfg.Position != 0 || a.mode != playLoop {
+			t.Fatalf("rows %d, position %d, mode %q", len(a.cfg.Queue), a.cfg.Position, a.mode)
+		}
+		if !a.countdownEnd.IsZero() {
+			t.Error("a control play counted down")
+		}
+	})
+	until("near its end", 10, func() bool { return playedTo() > 3 })
+	until("round again, the same row", 10, func() bool { return state() == "movie" && playedTo() < 2 })
+	a.wait(func() {
+		if a.cfg.Position != 0 || a.current == nil || a.current.Path != clips[0] {
+			t.Fatalf("the loop moved on: position %d", a.cfg.Position)
+		}
+	})
+
+	a.wait(func() { a.cfg.Queue[0].Paused = 2 }) // stopped there once: a control play starts from the top anyway
+	if res := play(clips[0], true); res.Status != 200 {
+		t.Fatalf("the same file again: %+v", res)
+	}
+	until("restarted", 10, func() bool { return state() == "movie" })
+	a.wait(func() {
+		if len(a.cfg.Queue) != 1 {
+			t.Fatalf("the same file was added twice: %d rows", len(a.cfg.Queue))
+		}
+	})
+	if strings.Contains(a.LogText(), "Playing on from") {
+		t.Error("a control play started where the row was stopped before")
+	}
+
+	next := fileItem(clips[1], a.log) // a row after it: once must not carry on to it
+	a.wait(func() { a.editQueue(func(q []*Item) []*Item { return append(q, next) }, nil) })
+	if res := play(clips[0], false); res.Status != 200 {
+		t.Fatalf("once: %+v", res)
+	}
+	until("the once play on", 10, func() bool {
+		var m playMode
+		a.wait(func() { m = a.mode })
+		return m == playOnce
+	})
+	until("quiet after it, the next row not played", 20, func() bool { return state() == "ready" })
+	a.wait(func() {
+		if a.playing || a.cfg.Position != 1 || a.mode != "" || len(a.cfg.Queue) != 2 {
+			t.Fatalf("after a once: playing %v, position %d, mode %q, rows %d", a.playing, a.cfg.Position, a.mode, len(a.cfg.Queue))
+		}
+	})
+
+	play(clips[1], true)
+	until("looping again", 10, func() bool { return state() == "movie" })
+	var res controlResult
+	a.wait(func() { res = a.controlStop() })
+	if res.Status != 200 || res.Text != "stopped" {
+		t.Fatalf("stop: %+v", res)
+	}
+	until("stopped", 10, func() bool { return state() == "ready" })
+	a.wait(func() {
+		if a.mode != "" {
+			t.Errorf("mode %q after Stop", a.mode)
+		}
+	})
+
+	a.wait(func() { a.locked = true })
+	if res := play(clips[1], true); res.Status != 423 {
+		t.Errorf("a locked party played: %+v", res)
+	}
+	a.wait(func() { a.locked = false })
+}
+
+// A control play asked for while hosting is still starting (the link pending) waits for the
+// link as the window's Play does, the latest request winning with its own mode
+func TestControlPlayWhileLinking(t *testing.T) {
+	if findTool("mediamtx") == "" || findTool("ffmpeg") == "" {
+		t.Skip("needs mediamtx and ffmpeg")
+	}
+	tempHome(t)
+	dir := t.TempDir()
+	var clips []string
+	for i, tone := range []int{440, 660} {
+		clip := filepath.Join(dir, fmt.Sprintf("track.%d.mkv", i+1))
+		out, err := exec.Command(findTool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:r=30:d=4",
+			"-f", "lavfi", "-i", fmt.Sprintf("sine=f=%d:d=4", tone), "-c:v", "libx264", "-c:a", "libopus", clip).CombinedOutput()
+		if err != nil {
+			t.Fatal(err, string(out))
+		}
+		clips = append(clips, clip)
+	}
+	a := testApp(t)
+	a.wait(func() { a.cfg.Countdown = 5 }) // a control play skips it
+	until := func(what string, seconds int, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(time.Duration(seconds) * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if ok() {
+				return
+			}
+		}
+		t.Fatalf("never: %s (%+v)", what, a.GetView())
+	}
+	var state func() string
+	state = func() (s string) { a.wait(func() { s = a.state() }); return }
 	item := func(path string) *Item {
 		t.Helper()
 		it := fileItem(path, a.log)
@@ -352,6 +467,18 @@ func TestControlSettingsText(t *testing.T) {
 	with(true)
 	if code, err := stop(); err != nil || code != 200 {
 		t.Fatalf("on by text, yet %d %v", code, err)
+	}
+	oldPort := port
+	port = freePort() // moved by text while still on
+	with(true)
+	if code, err := stop(); err != nil || code != 200 {
+		t.Fatalf("moved by text, the new port gives %d %v", code, err)
+	}
+	req, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/stop", oldPort), nil)
+	req.Header.Set(controlHeader, "1")
+	if res, err := http.DefaultClient.Do(req); err == nil {
+		res.Body.Close()
+		t.Errorf("the old port still answers %d after the move", res.StatusCode)
 	}
 	with(false)
 	if _, err := stop(); err == nil {
