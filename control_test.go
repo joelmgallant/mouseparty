@@ -1,7 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -178,4 +182,106 @@ func TestControlPlayKeepsTheInterruptedPlace(t *testing.T) {
 		}
 		a.current, a.phase, a.mode, a.modePath = nil, "", "", ""
 	})
+}
+
+// The control server answers only a request carrying its header, never a browser's preflight,
+// and only for an absolute path to a file Mouse Party plays; a locked party refuses
+func TestControlServerRefuses(t *testing.T) {
+	tempHome(t)
+	a := testApp(t)
+	srv := httptest.NewServer(a.controlHandler())
+	defer srv.Close()
+	call := func(method, path, body string, header bool) (int, map[string]string, http.Header) {
+		t.Helper()
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		if header {
+			req.Header.Set(controlHeader, "1")
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var out map[string]string
+		json.NewDecoder(res.Body).Decode(&out)
+		return res.StatusCode, out, res.Header
+	}
+	dir := t.TempDir()
+	song := filepath.Join(dir, "song.mp3")
+	other := filepath.Join(dir, "notes.xyz")
+	os.WriteFile(song, []byte("not really"), 0o644)
+	os.WriteFile(other, []byte("x"), 0o644)
+	play := func(path string) string {
+		b, _ := json.Marshal(map[string]any{"path": path, "loop": true})
+		return string(b)
+	}
+
+	if code, _, _ := call("POST", "/stop", "", false); code != 403 {
+		t.Errorf("no header: %d", code)
+	}
+	code, _, h := call("OPTIONS", "/play", "", false)
+	if code != 403 || h.Get("Access-Control-Allow-Origin") != "" || h.Get("Access-Control-Allow-Headers") != "" {
+		t.Errorf("a preflight was answered: %d %v", code, h)
+	}
+	if code, out, _ := call("POST", "/play", "{", true); code != 400 || out["error"] == "" {
+		t.Errorf("bad JSON: %d %v", code, out)
+	}
+	for _, path := range []string{"song.mp3", filepath.Join(dir, "gone.mp3"), other, dir} {
+		if code, out, _ := call("POST", "/play", play(path), true); code != 404 || out["error"] == "" {
+			t.Errorf("%s: %d %v", path, code, out)
+		}
+	}
+	a.wait(func() { a.locked = true })
+	if code, _, _ := call("POST", "/play", play(song), true); code != 423 {
+		t.Errorf("locked: %d", code)
+	}
+	a.wait(func() { a.locked = false })
+	if code, out, _ := call("POST", "/stop", "", true); code != 200 || out["status"] != "stopped" {
+		t.Errorf("stop: %d %v", code, out)
+	}
+	if code, _, _ := call("GET", "/play", "", true); code != 405 {
+		t.Errorf("GET /play: %d", code)
+	}
+	var rows int
+	a.wait(func() { rows = len(a.cfg.Queue) })
+	if rows != 0 {
+		t.Errorf("a refused request added %d rows", rows)
+	}
+}
+
+// Over HTTP, a real file: added and hosting started (202), then playing
+func TestControlServerPlays(t *testing.T) {
+	if findTool("mediamtx") == "" || findTool("ffmpeg") == "" {
+		t.Skip("needs mediamtx and ffmpeg")
+	}
+	tempHome(t)
+	clip := filepath.Join(t.TempDir(), "tavern.mkv")
+	if out, err := exec.Command(findTool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:r=30:d=4",
+		"-f", "lavfi", "-i", "sine=f=440:d=4", "-c:v", "libx264", "-c:a", "libopus", clip).CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	a := testApp(t)
+	srv := httptest.NewServer(a.controlHandler())
+	defer srv.Close()
+	req, _ := http.NewRequest("POST", srv.URL+"/play", strings.NewReader(fmt.Sprintf(`{"path":%q,"loop":true}`, clip)))
+	req.Header.Set(controlHeader, "1")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 202 {
+		t.Fatalf("not hosting yet: %d", res.StatusCode)
+	}
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		var s string
+		a.wait(func() { s = a.state() })
+		if s == "movie" {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("never played: %s", s)
+		}
+	}
+	a.wait(func() { a.controlStop() })
 }

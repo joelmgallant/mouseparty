@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -103,6 +104,7 @@ type App struct {
 	nextMode     playMode     // the mode a control play asked for, taken up by play() when its row starts
 	nextModePath string       // the file that request is of
 	waitingPath  string       // a file another program asked for before hosting was up: hostReady plays it
+	control      *http.Server // the control server, while it's on (control.go)
 	pendingSkip  float64      // minutes into the movie to start once the countdown ends
 	countdownEnd time.Time    //
 	host         *Host        // while serving viewers from this Mac
