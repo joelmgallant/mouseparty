@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -307,4 +308,57 @@ func TestControlServerPlays(t *testing.T) {
 		}
 	}
 	a.wait(func() { a.controlStop() })
+}
+
+// Settings > Network turns the control server on and off; a port another program has is
+// refused, saying so, and the setting stays off
+func TestControlSetting(t *testing.T) {
+	tempHome(t)
+	a := testApp(t)
+	port := freePort()
+	a.wait(func() { a.cfg.ControlPort = Number(port) })
+	stop := func() (int, error) {
+		req, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/stop", port), nil)
+		req.Header.Set(controlHeader, "1")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0, err
+		}
+		res.Body.Close()
+		return res.StatusCode, nil
+	}
+	if _, err := stop(); err == nil {
+		t.Fatal("listening while off")
+	}
+	p := a.Prefs()
+	p.Control = true
+	if why := a.SetPrefs(p); why != "" {
+		t.Fatal(why)
+	}
+	if code, err := stop(); err != nil || code != 200 {
+		t.Fatalf("on, yet %d %v", code, err)
+	}
+	if !a.Prefs().Control {
+		t.Error("Prefs doesn't say it's on")
+	}
+	p.Control = false
+	if why := a.SetPrefs(p); why != "" {
+		t.Fatal(why)
+	}
+	if _, err := stop(); err == nil {
+		t.Error("still listening once off")
+	}
+
+	other, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	p.Control = true
+	if why := a.SetPrefs(p); !strings.Contains(why, fmt.Sprintf("127.0.0.1:%d", port)) {
+		t.Errorf("a taken port: %q", why)
+	}
+	if a.Prefs().Control {
+		t.Error("the setting is on though nothing listens")
+	}
 }

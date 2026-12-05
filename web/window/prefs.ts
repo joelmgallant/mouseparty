@@ -167,6 +167,11 @@ const TABS: Tab[] = [
                 checkbox('Let video go straight to friends', p.openRouterPorts, (q, on) => (q.openRouterPorts = on)),
                 'Smoother video. Your router opens a door while the party is on and closes it after. Safe to leave on.',
             ),
+            row(
+                'Other apps',
+                checkbox('Let other apps on this Mac control playback', p.control, (q, on) => (q.control = on)),
+                'A program on this computer can play a file and stop. Nothing outside it can.',
+            ),
         ],
     },
     {

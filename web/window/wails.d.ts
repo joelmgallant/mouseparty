@@ -116,6 +116,7 @@ export interface Prefs {
     checkUpdates: boolean; // look for a newer Mouse Party once a day
     installUpdates: boolean; // and download it, to go in when the app quits
     notify: boolean; // notifications while the app is behind others
+    control: boolean; // another program on this Mac may play a file and stop (control.go)
     update: UpdateStatus; // only shown
     soundFor: string; // only shown: the movie up now ("" for none), whose sound SetSound moves
     sound: number; // only shown: how far it's moved, in seconds (positive: later)

@@ -244,6 +244,9 @@ func (a *App) Welcome() bool {
 func (a *App) started() {
 	a.syncDownloads()
 	a.scanSubtitles()
+	if why := a.startControl(); why != "" {
+		a.log(why)
+	}
 	if len(a.cfg.Queue) > 0 { // movies waiting from last time: start making their link
 		a.hostStart()
 	}
@@ -1569,7 +1572,8 @@ func (a *App) shutdown(ctx context.Context) {
 	a.closing.Store(true)
 	var links map[string]string
 	a.wait(func() {
-		a.keepPlace() // quitting mid-movie: on from there next time
+		a.stopControl() // first: a request waiting on the app's goroutine would hang once it ends
+		a.keepPlace()   // quitting mid-movie: on from there next time
 		a.save()
 		a.player.Stop()
 		if a.host != nil {
