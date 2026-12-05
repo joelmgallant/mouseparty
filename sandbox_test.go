@@ -297,9 +297,9 @@ func TestTheSiteInItsOwnProcess(t *testing.T) {
 // and the app's Say and SayTo reach the viewer's socket
 func TestSuggestionCrossesTheBox(t *testing.T) {
 	if findTool("mediamtx") == "" || !sandboxing() {
-		t.Skip("needs mediamtx and " + sandboxExec)
+		t.Skip("needs mediamtx and the sandbox")
 	}
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	type suggestion struct {
 		name, link string
 		viewer     int
