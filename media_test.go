@@ -203,7 +203,7 @@ func TestReleaseNamesAreTidied(t *testing.T) {
 }
 
 func TestEveryPublishIsOpusOverRTSP(t *testing.T) {
-	args := encodingArgs(StreamOpts{"rtsp://127.0.0.1:8554/live", "1500k", "veryfast"})
+	args := encodingArgs(StreamOpts{URL: "rtsp://127.0.0.1:8554/live", Bitrate: "1500k", Preset: "veryfast"})
 	at := func(flag string) string {
 		for i, a := range args {
 			if a == flag {

@@ -29,6 +29,7 @@ const (
 // StreamOpts: where the stream goes and how it's encoded
 type StreamOpts struct {
 	URL, Bitrate, Preset string
+	Loop                 bool // the file repeats (-stream_loop -1) until stopped: a loop play another program asked for (control.go)
 }
 
 // encodingArgs: what every publish sends: H264 with 1s keyframes and stereo 48kHz
@@ -365,6 +366,9 @@ func movieCommand(path string, start float64, duration float64, audioTrack int, 
 	if start > 0 {
 		args = append(args, "-ss", fmt.Sprintf("%.3f", start))
 	}
+	if o.Loop {
+		args = append(args, "-stream_loop", "-1")
+	}
 	args = append(args, "-re", "-i", path)
 
 	var videoFilters []string
@@ -403,7 +407,7 @@ func movieCommand(path string, start float64, duration float64, audioTrack int, 
 			graph += "," + strings.Join(videoFilters, ",")
 		}
 		args = append(args, "-filter_complex", graph+"[v]", "-map", "[v]", "-map", "[a]", "-shortest")
-		if duration > start { // the picture never ends; the sound does
+		if duration > start && !o.Loop { // the picture never ends; the sound does (unless it's looped)
 			args = append(args, "-t", fmt.Sprintf("%.3f", duration-start))
 		}
 	} else {
