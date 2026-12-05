@@ -21,8 +21,9 @@ type controlResult struct {
 }
 
 // controlPlayItem plays it at once, from its start, with no countdown, looping or once: the
-// row with its path, added at the end of the list when there's none. Not hosting, hosting
-// starts and hostReady plays it. On the app's goroutine.
+// row with its path, added at the end of the list when there's none. Not hosting, or hosting still
+// starting (the link pending, as the window's Play waits), hosting starts and hostReady plays it,
+// the latest request winning. On the app's goroutine.
 func (a *App) controlPlayItem(it *Item, loop bool) controlResult {
 	if a.locked {
 		return controlResult{423, "the party is locked: open it with its passcode first"}
@@ -43,7 +44,7 @@ func (a *App) controlPlayItem(it *Item, loop bool) controlResult {
 	if loop {
 		a.nextMode = playLoop
 	}
-	if a.host == nil || !a.host.Running() {
+	if a.host == nil || !a.host.Running() || a.hostStarting {
 		a.waitingPath = a.nextModePath
 		a.hostStart()
 		if a.hostFailed != "" {

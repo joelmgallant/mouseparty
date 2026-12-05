@@ -130,8 +130,7 @@ var windowElsewhere = map[string]string{
 // The app's side is unexported (Wails would bind it to the window), so it isn't one of App's methods.
 var controlGraph = []windowCommand{
 	{"controlPlay", windowStates, merge(
-		each([]string{"empty", "nolink"}, "same", "linking", "nolink"),
-		each([]string{"linking"}, "same", "linking", "nolink", "movie", "doc", "between"), // hosting already (the link pending): plays at once
+		each([]string{"empty", "nolink", "linking"}, "same", "linking", "nolink"),
 		each([]string{"ready"}, starting...),
 		each([]string{"countdown", "movie", "doc", "between", "stopping"}, "same", "between", "movie", "doc"),
 	), "the control server's /play: a file's row (added once) from its start, no countdown, looping or once"},
@@ -878,11 +877,8 @@ func windowWalk(t *testing.T, data []byte) {
 		t.Fatal(err)
 	}
 	// however it went, Stop settles it: nothing left playing, and nothing stuck
-	a.wait(func() {
-		if a.playing {
-			a.playClicked()
-		}
-	})
+	// (a control play asked for while the link was pending is dropped too: Stop's /stop clears it)
+	a.wait(func() { a.controlStop() })
 	var state string
 	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
 		a.wait(func() { state = a.state() })

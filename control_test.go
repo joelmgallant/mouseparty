@@ -161,6 +161,71 @@ func TestControlPlay(t *testing.T) {
 	a.wait(func() { a.locked = false })
 }
 
+// A control play asked for while hosting is still starting (the link pending) waits for the
+// link as the window's Play does, the latest request winning with its own mode
+func TestControlPlayWhileLinking(t *testing.T) {
+	if findTool("mediamtx") == "" || findTool("ffmpeg") == "" {
+		t.Skip("needs mediamtx and ffmpeg")
+	}
+	tempHome(t)
+	dir := t.TempDir()
+	var clips []string
+	for i, tone := range []int{440, 660} {
+		clip := filepath.Join(dir, fmt.Sprintf("track.%d.mkv", i+1))
+		out, err := exec.Command(findTool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:r=30:d=4",
+			"-f", "lavfi", "-i", fmt.Sprintf("sine=f=%d:d=4", tone), "-c:v", "libx264", "-c:a", "libopus", clip).CombinedOutput()
+		if err != nil {
+			t.Fatal(err, string(out))
+		}
+		clips = append(clips, clip)
+	}
+	a := testApp(t)
+	a.wait(func() { a.cfg.Countdown = 5 })
+	until := func(what string, seconds int, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(time.Duration(seconds) * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if ok() {
+				return
+			}
+		}
+		t.Fatalf("never: %s (%+v)", what, a.GetView())
+	}
+	state := func() (s string) { a.wait(func() { s = a.state() }); return }
+	play := func(path string, loop bool) controlResult {
+		t.Helper()
+		it := fileItem(path, a.log)
+		if it == nil {
+			t.Fatal("fileItem refused", path)
+		}
+		var res controlResult
+		a.wait(func() { res = a.controlPlayItem(it, loop) })
+		return res
+	}
+
+	if res := play(clips[0], true); res.Status != 202 || res.Text != "starting" {
+		t.Fatalf("not hosting yet: %+v", res)
+	}
+	if !hostStarting(a) {
+		t.Skip("hosting finished before the second request could come while linking")
+	}
+	if res := play(clips[1], false); res.Status != 202 || res.Text != "starting" {
+		t.Fatalf("while linking: %+v", res)
+	}
+	until("hosting, and the latest request playing", 30, func() bool { return state() == "movie" })
+	a.wait(func() {
+		if a.current == nil || a.current.Path != clips[1] {
+			t.Errorf("the first request won: %+v", a.current)
+		}
+	})
+	until("the once play on", 10, func() bool {
+		var m playMode
+		a.wait(func() { m = a.mode })
+		return m == playOnce
+	})
+	a.wait(func() { a.controlStop() })
+	until("stopped", 10, func() bool { return state() == "ready" })
+}
+
 // A control play that's only asked for doesn't take the interrupted play's place from it: a
 // movie stopped partway by a soundtrack keeps its place, a control play's own file keeps none
 func TestControlPlayKeepsTheInterruptedPlace(t *testing.T) {
