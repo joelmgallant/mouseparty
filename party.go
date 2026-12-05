@@ -196,11 +196,18 @@ func (a *App) SetSettingsText(text string) string {
 			result = "Stop first: the settings change between movies"
 			return
 		}
+		moved := cfg.Control != a.cfg.Control || cfg.ControlPort != a.cfg.ControlPort
 		cfg.Position = max(0, min(cfg.Position, len(cfg.Queue)))
 		for _, it := range a.cfg.Queue {
 			a.stopDownload(it) // the new list's rows are new: their downloads start afresh (syncDownloads)
 		}
 		a.cfg = cfg
+		if moved {
+			a.stopControl()
+			if why := a.startControl(); why != "" {
+				a.log(why)
+			}
+		}
 		a.forget() // the rows that could have come back are another list's
 		a.selected = -1
 		a.save()

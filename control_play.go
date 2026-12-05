@@ -25,6 +25,9 @@ type controlResult struct {
 // starting (the link pending, as the window's Play waits), hosting starts and hostReady plays it,
 // the latest request winning. On the app's goroutine.
 func (a *App) controlPlayItem(it *Item, loop bool) controlResult {
+	if a.closing.Load() {
+		return controlResult{503, "Mouse Party is quitting"}
+	}
 	if a.locked {
 		return controlResult{423, "the party is locked: open it with its passcode first"}
 	}

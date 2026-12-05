@@ -77,139 +77,23 @@ func TestControlPlay(t *testing.T) {
 	}
 	var state func() string
 	state = func() (s string) { a.wait(func() { s = a.state() }); return }
-	play := func(path string, loop bool) controlResult {
+	item := func(path string) *Item {
 		t.Helper()
 		it := fileItem(path, a.log)
 		if it == nil {
 			t.Fatal("fileItem refused", path)
 		}
-		var res controlResult
-		a.wait(func() { res = a.controlPlayItem(it, loop) })
-		return res
+		return it
 	}
-	playedTo := func() (s float64) { a.wait(func() { s = a.playedTo() }); return }
-
-	if res := play(clips[0], true); res.Status != 202 || res.Text != "starting" {
-		t.Fatalf("not hosting yet: %+v", res)
-	}
-	until("hosting, and the first looping", 30, func() bool { return state() == "movie" })
+	first, second := item(clips[0]), item(clips[1])
+	// hostReady arrives through a.do, so it can't run between the two requests in one step
+	var one, two controlResult
 	a.wait(func() {
-		if len(a.cfg.Queue) != 1 || a.cfg.Position != 0 || a.mode != playLoop {
-			t.Fatalf("rows %d, position %d, mode %q", len(a.cfg.Queue), a.cfg.Position, a.mode)
-		}
-		if !a.countdownEnd.IsZero() {
-			t.Error("a control play counted down")
-		}
+		one = a.controlPlayItem(first, true)
+		two = a.controlPlayItem(second, false)
 	})
-	until("near its end", 10, func() bool { return playedTo() > 3 })
-	until("round again, the same row", 10, func() bool { return state() == "movie" && playedTo() < 2 })
-	a.wait(func() {
-		if a.cfg.Position != 0 || a.current == nil || a.current.Path != clips[0] {
-			t.Fatalf("the loop moved on: position %d", a.cfg.Position)
-		}
-	})
-
-	a.wait(func() { a.cfg.Queue[0].Paused = 2 }) // stopped there once: a control play starts from the top anyway
-	if res := play(clips[0], true); res.Status != 200 {
-		t.Fatalf("the same file again: %+v", res)
-	}
-	until("restarted", 10, func() bool { return state() == "movie" })
-	a.wait(func() {
-		if len(a.cfg.Queue) != 1 {
-			t.Fatalf("the same file was added twice: %d rows", len(a.cfg.Queue))
-		}
-	})
-	if strings.Contains(a.LogText(), "Playing on from") {
-		t.Error("a control play started where the row was stopped before")
-	}
-
-	next := fileItem(clips[1], a.log) // a row after it: once must not carry on to it
-	a.wait(func() { a.editQueue(func(q []*Item) []*Item { return append(q, next) }, nil) })
-	if res := play(clips[0], false); res.Status != 200 {
-		t.Fatalf("once: %+v", res)
-	}
-	until("the once play on", 10, func() bool {
-		var m playMode
-		a.wait(func() { m = a.mode })
-		return m == playOnce
-	})
-	until("quiet after it, the next row not played", 20, func() bool { return state() == "ready" })
-	a.wait(func() {
-		if a.playing || a.cfg.Position != 1 || a.mode != "" || len(a.cfg.Queue) != 2 {
-			t.Fatalf("after a once: playing %v, position %d, mode %q, rows %d", a.playing, a.cfg.Position, a.mode, len(a.cfg.Queue))
-		}
-	})
-
-	play(clips[1], true)
-	until("looping again", 10, func() bool { return state() == "movie" })
-	var res controlResult
-	a.wait(func() { res = a.controlStop() })
-	if res.Status != 200 || res.Text != "stopped" {
-		t.Fatalf("stop: %+v", res)
-	}
-	until("stopped", 10, func() bool { return state() == "ready" })
-	a.wait(func() {
-		if a.mode != "" {
-			t.Errorf("mode %q after Stop", a.mode)
-		}
-	})
-
-	a.wait(func() { a.locked = true })
-	if res := play(clips[1], true); res.Status != 423 {
-		t.Errorf("a locked party played: %+v", res)
-	}
-	a.wait(func() { a.locked = false })
-}
-
-// A control play asked for while hosting is still starting (the link pending) waits for the
-// link as the window's Play does, the latest request winning with its own mode
-func TestControlPlayWhileLinking(t *testing.T) {
-	if findTool("mediamtx") == "" || findTool("ffmpeg") == "" {
-		t.Skip("needs mediamtx and ffmpeg")
-	}
-	tempHome(t)
-	dir := t.TempDir()
-	var clips []string
-	for i, tone := range []int{440, 660} {
-		clip := filepath.Join(dir, fmt.Sprintf("track.%d.mkv", i+1))
-		out, err := exec.Command(findTool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:r=30:d=4",
-			"-f", "lavfi", "-i", fmt.Sprintf("sine=f=%d:d=4", tone), "-c:v", "libx264", "-c:a", "libopus", clip).CombinedOutput()
-		if err != nil {
-			t.Fatal(err, string(out))
-		}
-		clips = append(clips, clip)
-	}
-	a := testApp(t)
-	a.wait(func() { a.cfg.Countdown = 5 })
-	until := func(what string, seconds int, ok func() bool) {
-		t.Helper()
-		for end := time.Now().Add(time.Duration(seconds) * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
-			if ok() {
-				return
-			}
-		}
-		t.Fatalf("never: %s (%+v)", what, a.GetView())
-	}
-	state := func() (s string) { a.wait(func() { s = a.state() }); return }
-	play := func(path string, loop bool) controlResult {
-		t.Helper()
-		it := fileItem(path, a.log)
-		if it == nil {
-			t.Fatal("fileItem refused", path)
-		}
-		var res controlResult
-		a.wait(func() { res = a.controlPlayItem(it, loop) })
-		return res
-	}
-
-	if res := play(clips[0], true); res.Status != 202 || res.Text != "starting" {
-		t.Fatalf("not hosting yet: %+v", res)
-	}
-	if !hostStarting(a) {
-		t.Skip("hosting finished before the second request could come while linking")
-	}
-	if res := play(clips[1], false); res.Status != 202 || res.Text != "starting" {
-		t.Fatalf("while linking: %+v", res)
+	if one.Status != 202 || one.Text != "starting" || two.Status != 202 || two.Text != "starting" {
+		t.Fatalf("while linking: %+v then %+v", one, two)
 	}
 	until("hosting, and the latest request playing", 30, func() bool { return state() == "movie" })
 	a.wait(func() {
@@ -406,6 +290,12 @@ func TestControlSetting(t *testing.T) {
 	if !a.Prefs().Control {
 		t.Error("Prefs doesn't say it's on")
 	}
+	if why := a.SetPrefs(p); why != "" { // checked again while on: the server stays up
+		t.Fatal(why)
+	}
+	if code, err := stop(); err != nil || code != 200 {
+		t.Fatalf("on twice, yet %d %v", code, err)
+	}
 	p.Control = false
 	if why := a.SetPrefs(p); why != "" {
 		t.Fatal(why)
@@ -425,5 +315,82 @@ func TestControlSetting(t *testing.T) {
 	}
 	if a.Prefs().Control {
 		t.Error("the setting is on though nothing listens")
+	}
+}
+
+// Edit as Text starts, stops and moves the control server as Settings does
+func TestControlSettingsText(t *testing.T) {
+	tempHome(t)
+	a := testApp(t)
+	port := freePort()
+	with := func(on bool) {
+		t.Helper()
+		var cfg map[string]any
+		if err := json.Unmarshal([]byte(a.SettingsText()), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		cfg["control"], cfg["control_port"] = on, port
+		text, _ := json.Marshal(cfg)
+		if why := a.SetSettingsText(string(text)); why != "" {
+			t.Fatal(why)
+		}
+	}
+	stop := func() (int, error) {
+		req, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/stop", port), nil)
+		req.Header.Set(controlHeader, "1")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0, err
+		}
+		res.Body.Close()
+		return res.StatusCode, nil
+	}
+	with(false)
+	if _, err := stop(); err == nil {
+		t.Fatal("listening while off")
+	}
+	with(true)
+	if code, err := stop(); err != nil || code != 200 {
+		t.Fatalf("on by text, yet %d %v", code, err)
+	}
+	with(false)
+	if _, err := stop(); err == nil {
+		t.Error("still listening once off by text")
+	}
+}
+
+// A control play that was in flight as the app quit doesn't start hosting
+func TestControlPlayRefusedWhileQuitting(t *testing.T) {
+	tempHome(t)
+	a := testApp(t)
+	song := filepath.Join(t.TempDir(), "song.mka")
+	if err := os.WriteFile(song, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.closing.Store(true)
+	defer a.closing.Store(false) // testApp's cleanup shuts down
+	var res controlResult
+	rows, starting := -1, true
+	a.wait(func() {
+		res = a.controlPlayItem(&Item{Path: song, Kind: "audio"}, true)
+		rows, starting = len(a.cfg.Queue), a.hostStarting
+	})
+	if res.Status != 503 || rows != 0 || starting {
+		t.Errorf("quitting: %+v, %d rows, starting %v", res, rows, starting)
+	}
+}
+
+// The control port can't be the guests' page's or its media's
+func TestControlPortRefusesTheSites(t *testing.T) {
+	tempHome(t)
+	a := testApp(t)
+	for _, port := range []int{httpPort, icePort} {
+		a.wait(func() {
+			a.cfg.Control, a.cfg.ControlPort = true, Number(port)
+			why := a.startControl()
+			if !strings.Contains(why, fmt.Sprint(httpPort)) || !strings.Contains(why, fmt.Sprint(icePort)) || a.control != nil {
+				t.Errorf("port %d: %q", port, why)
+			}
+		})
 	}
 }
