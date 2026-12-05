@@ -123,10 +123,10 @@ func TestControlPlay(t *testing.T) {
 	if res := play(clips[0], false); res.Status != 200 {
 		t.Fatalf("once: %+v", res)
 	}
-	a.wait(func() {
-		if a.mode != playOnce {
-			t.Fatalf("mode %q", a.mode)
-		}
+	until("the once play on", 10, func() bool {
+		var m playMode
+		a.wait(func() { m = a.mode })
+		return m == playOnce
 	})
 	until("quiet after it, the next row not played", 20, func() bool { return state() == "ready" })
 	a.wait(func() {

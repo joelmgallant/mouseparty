@@ -915,6 +915,7 @@ func (a *App) startCurrent(skip float64) {
 
 func (a *App) stop() {
 	a.playing, a.resume = false, nil
+	a.nextMode, a.nextModePath = "", "" // a control play's switch under way: the request is dropped
 	if a.player.Running() {
 		a.log("Stopping " + filepath.Base(a.current.Path))
 		a.stopRequest = true
