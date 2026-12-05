@@ -100,6 +100,8 @@ type App struct {
 	afterAudio   bool         // the last thing to finish was a song: the next song needs no countdown
 	mode         playMode     // how the play another program asked for ends (control_play.go); "" for any other
 	modePath     string       // the file that play is of: a different row starting ends the mode
+	nextMode     playMode     // the mode a control play asked for, taken up by play() when its row starts
+	nextModePath string       // the file that request is of
 	waitingPath  string       // a file another program asked for before hosting was up: hostReady plays it
 	pendingSkip  float64      // minutes into the movie to start once the countdown ends
 	countdownEnd time.Time    //
@@ -818,15 +820,19 @@ func (a *App) play(index int) {
 	}
 	if pos >= len(q) {
 		a.log("Nothing further down the list can play.")
+		a.nextMode, a.nextModePath = "", ""
 		a.cfg.Position, a.playing = len(q), false
 		a.save()
 		return
 	}
 	a.cfg.Position = pos
 	a.current = q[pos]
-	if a.mode != "" && a.current.Path != a.modePath { // something else plays: not another program's play now
-		a.mode = ""
+	if a.nextModePath != "" && a.current.Path == a.nextModePath { // the row another program asked for
+		a.mode, a.modePath = a.nextMode, a.nextModePath
+	} else {
+		a.mode, a.modePath = "", ""
 	}
+	a.nextMode, a.nextModePath = "", ""
 	if a.current.Note == "didn't play" {
 		a.current.Note = ""
 	}
@@ -834,10 +840,12 @@ func (a *App) play(index int) {
 	a.save()
 	a.offerSubtitles(a.current)
 	skip := 0.0
-	if !a.playedFirst {
-		skip = float64(a.cfg.Skip)
+	if a.mode == "" { // another program's play uses up nothing of the first movie's skip
+		if !a.playedFirst {
+			skip = float64(a.cfg.Skip)
+		}
+		a.playedFirst = true
 	}
-	a.playedFirst = true
 	countdown := max(0, int(a.cfg.Countdown))
 	if a.afterAudio && a.current.kind() == "audio" {
 		countdown = 0 // an album plays straight through
@@ -1015,7 +1023,7 @@ func (a *App) finished(code int) {
 	a.restoreSel = -1
 	if a.stopRequest {
 		a.log("Stopped " + name + ".")
-		a.playedFirst, a.mode = false, ""
+		a.playedFirst, a.mode, a.nextMode, a.nextModePath = false, "", "", ""
 		return
 	}
 	if it != nil && it.dl != nil && a.playing { // played to the end of what's downloaded: wait for more, then on from there
@@ -1410,7 +1418,7 @@ func (a *App) hostReady(err error) {
 	if err != nil {
 		a.log("Hosting failed: " + err.Error())
 		a.host, a.hostFailed, a.playing = nil, err.Error(), false
-		a.waitingPath, a.mode = "", ""
+		a.waitingPath, a.mode, a.nextMode, a.nextModePath = "", "", "", ""
 		return
 	}
 	a.log("Hosting. Link for friends: " + a.link())
@@ -1424,6 +1432,8 @@ func (a *App) hostReady(err error) {
 		if i := slices.IndexFunc(a.cfg.Queue, func(row *Item) bool { return row.Path == path }); i >= 0 && !a.player.Running() {
 			a.playing = true
 			a.play(i)
+		} else {
+			a.nextMode, a.nextModePath = "", ""
 		}
 	}
 }

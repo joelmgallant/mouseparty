@@ -155,3 +155,27 @@ func TestControlPlay(t *testing.T) {
 	}
 	a.wait(func() { a.locked = false })
 }
+
+// A control play that's only asked for doesn't take the interrupted play's place from it: a
+// movie stopped partway by a soundtrack keeps its place, a control play's own file keeps none
+func TestControlPlayKeepsTheInterruptedPlace(t *testing.T) {
+	tempHome(t)
+	a := testApp(t)
+	a.wait(func() {
+		film := &Item{Path: "/x/film.mkv", Kind: "video", Duration: 600}
+		a.current, a.phase = film, "movie"
+		a.moviePos = &moviePos{seconds: 120, at: time.Now()}
+		a.mode, a.nextMode, a.nextModePath = "", playLoop, "/x/tavern.mp3" // a control play pending
+		a.keepPlace()
+		if film.Paused < 119.5 {
+			t.Errorf("the interrupted movie's place = %v, want about 120", film.Paused)
+		}
+		film.Paused = 0
+		a.mode, a.modePath, a.nextMode, a.nextModePath = playLoop, "/x/film.mkv", "", "" // the film is itself a control play
+		a.keepPlace()
+		if film.Paused != 0 {
+			t.Errorf("a control play kept a place: %v", film.Paused)
+		}
+		a.current, a.phase, a.mode, a.modePath = nil, "", "", ""
+	})
+}

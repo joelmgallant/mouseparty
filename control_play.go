@@ -39,15 +39,15 @@ func (a *App) controlPlayItem(it *Item, loop bool) controlResult {
 	if off(a.cfg.Queue[i]) {
 		return controlResult{404, "that file can't play now: " + filepath.Base(path)}
 	}
-	a.mode, a.modePath = playOnce, a.cfg.Queue[i].Path
+	a.nextMode, a.nextModePath = playOnce, a.cfg.Queue[i].Path // play() takes it up when the row starts
 	if loop {
-		a.mode = playLoop
+		a.nextMode = playLoop
 	}
 	if a.host == nil || !a.host.Running() {
-		a.waitingPath = a.modePath
+		a.waitingPath = a.nextModePath
 		a.hostStart()
 		if a.hostFailed != "" {
-			a.waitingPath, a.mode = "", ""
+			a.waitingPath, a.nextMode, a.nextModePath = "", "", ""
 			return controlResult{503, a.hostFailed}
 		}
 		return controlResult{202, "starting"}
@@ -68,7 +68,7 @@ func (a *App) controlStop() controlResult {
 	if a.playing {
 		a.stop()
 	} else if !a.player.Running() {
-		a.mode = ""
+		a.mode, a.nextMode, a.nextModePath = "", "", ""
 	}
 	return controlResult{200, "stopped"}
 }
