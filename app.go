@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -97,6 +98,9 @@ type App struct {
 	phase        string       // "countdown" (the up-next card), "movie" or "doc" (a PDF) while streaming
 	docDone      bool         // turned past a PDF's last page: its card stopping is it finishing
 	afterAudio   bool         // the last thing to finish was a song: the next song needs no countdown
+	mode         playMode     // how the play another program asked for ends (control_play.go); "" for any other
+	modePath     string       // the file that play is of: a different row starting ends the mode
+	waitingPath  string       // a file another program asked for before hosting was up: hostReady plays it
 	pendingSkip  float64      // minutes into the movie to start once the countdown ends
 	countdownEnd time.Time    //
 	host         *Host        // while serving viewers from this Mac
@@ -820,6 +824,9 @@ func (a *App) play(index int) {
 	}
 	a.cfg.Position = pos
 	a.current = q[pos]
+	if a.mode != "" && a.current.Path != a.modePath { // something else plays: not another program's play now
+		a.mode = ""
+	}
 	if a.current.Note == "didn't play" {
 		a.current.Note = ""
 	}
@@ -836,7 +843,7 @@ func (a *App) play(index int) {
 		countdown = 0 // an album plays straight through
 	}
 	a.afterAudio = false
-	if at := a.current.Paused; at > 0 && a.resume == nil { // stopped partway before: on from a little before there
+	if at := a.current.Paused; at > 0 && a.resume == nil && a.mode == "" { // stopped partway before: on from a little before there
 		skip = max(0, at-pausedBack) / 60
 		a.log("Playing on from " + formatTime(at))
 	}
@@ -844,6 +851,9 @@ func (a *App) play(index int) {
 		skip, countdown = a.resume.at/60, 0
 	}
 	a.resume = nil
+	if a.mode != "" { // another program's play: at once, from the top
+		skip, countdown = 0, 0
+	}
 	if countdown > 0 {
 		a.pendingSkip = skip
 		a.startCountdown(countdown)
@@ -857,7 +867,7 @@ func (a *App) play(index int) {
 }
 
 func (a *App) opts() StreamOpts {
-	return StreamOpts{URL: a.host.RTSPURL(), Bitrate: a.cfg.Bitrate, Preset: a.cfg.Preset}
+	return StreamOpts{URL: a.host.RTSPURL(), Bitrate: a.cfg.Bitrate, Preset: a.cfg.Preset, Loop: a.mode == playLoop}
 }
 
 // startCountdown: the "up next" card for a.current; finished starts the movie after it
@@ -917,6 +927,9 @@ func (a *App) seek(seconds float64) {
 }
 
 func (a *App) position(seconds float64) {
+	if it := a.current; a.mode == playLoop && it != nil && it.Duration > 0 {
+		seconds = math.Mod(seconds, it.Duration) // round again: the time within the file
+	}
 	a.moviePos = &moviePos{seconds, time.Now()} // for the guide: when this movie started
 	if a.phase == "movie" && a.subToken != "" && a.host != nil && a.host.Running() {
 		a.host.SetPosition(a.subToken, seconds)
@@ -940,7 +953,7 @@ func (a *App) playedTo() float64 {
 // keepPlace: the video up now remembers how far it got (Stop, a quit, another row), so it plays on from there
 func (a *App) keepPlace() {
 	it := a.current
-	if a.phase != "movie" || it == nil || it.kind() != "video" {
+	if a.phase != "movie" || it == nil || it.kind() != "video" || a.mode != "" { // another program's play keeps no place
 		return
 	}
 	at := a.playedTo()
@@ -1002,7 +1015,7 @@ func (a *App) finished(code int) {
 	a.restoreSel = -1
 	if a.stopRequest {
 		a.log("Stopped " + name + ".")
-		a.playedFirst = false
+		a.playedFirst, a.mode = false, ""
 		return
 	}
 	if it != nil && it.dl != nil && a.playing { // played to the end of what's downloaded: wait for more, then on from there
@@ -1017,7 +1030,7 @@ func (a *App) finished(code int) {
 		if it != nil {
 			it.Note = "didn't play"
 		}
-		a.playing = false
+		a.playing, a.mode = false, ""
 		a.save()
 		return
 	}
@@ -1026,9 +1039,14 @@ func (a *App) finished(code int) {
 		it.Paused = 0 // played through: from the top next time
 	}
 	a.afterAudio = it != nil && it.kind() == "audio"
+	once := a.mode == playOnce
+	a.mode = ""
 	a.cfg.Position++
 	if a.cfg.Position >= len(a.cfg.Queue) {
 		a.log("End of the list.")
+		a.playing = false
+	}
+	if once { // another program's play, once: quiet now
 		a.playing = false
 	}
 	a.save()
@@ -1392,6 +1410,7 @@ func (a *App) hostReady(err error) {
 	if err != nil {
 		a.log("Hosting failed: " + err.Error())
 		a.host, a.hostFailed, a.playing = nil, err.Error(), false
+		a.waitingPath, a.mode = "", ""
 		return
 	}
 	a.log("Hosting. Link for friends: " + a.link())
@@ -1400,6 +1419,13 @@ func (a *App) hostReady(err error) {
 	}
 	a.scheduleSent = ""
 	a.sendSchedule()
+	if path := a.waitingPath; path != "" { // another program asked for it before hosting was up
+		a.waitingPath = ""
+		if i := slices.IndexFunc(a.cfg.Queue, func(row *Item) bool { return row.Path == path }); i >= 0 && !a.player.Running() {
+			a.playing = true
+			a.play(i)
+		}
+	}
 }
 
 // ---------- files that can't be played now ----------
