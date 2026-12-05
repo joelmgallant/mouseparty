@@ -169,8 +169,8 @@ const TABS: Tab[] = [
             ),
             row(
                 'Other apps',
-                checkbox('Let other apps on this Mac control playback', p.control, (q, on) => (q.control = on)),
-                'A program on this computer can play a file and stop. Nothing outside it can.',
+                checkbox(`Let other apps on this ${onMac() ? 'Mac' : 'computer'} control playback`, p.control, (q, on) => (q.control = on)),
+                `A program on this ${onMac() ? 'Mac' : 'computer'} can play a file and stop. Nothing outside it can.`,
             ),
         ],
     },

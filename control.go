@@ -127,6 +127,9 @@ func (a *App) startControl() string {
 		return ""
 	}
 	port := a.controlPort()
+	if port == httpPort || port == icePort {
+		return fmt.Sprintf("The control port can't be %d: guests' page uses %d and its media %d; set control_port in Edit as Text", port, httpPort, icePort)
+	}
 	l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		return fmt.Sprintf("Another program has 127.0.0.1:%d, the control port: quit it, or set control_port in Edit as Text (%v)", port, err)

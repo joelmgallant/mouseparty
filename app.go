@@ -1435,7 +1435,7 @@ func (a *App) hostReady(err error) {
 	a.sendSchedule()
 	if path := a.waitingPath; path != "" { // another program asked for it before hosting was up
 		a.waitingPath = ""
-		if i := slices.IndexFunc(a.cfg.Queue, func(row *Item) bool { return row.Path == path }); i >= 0 && !a.player.Running() {
+		if i := slices.IndexFunc(a.cfg.Queue, func(row *Item) bool { return row.Path == path }); i >= 0 && !a.player.Running() && !off(a.cfg.Queue[i]) {
 			a.playing = true
 			a.play(i)
 		} else {
@@ -1572,7 +1572,7 @@ func (a *App) shutdown(ctx context.Context) {
 	a.closing.Store(true)
 	var links map[string]string
 	a.wait(func() {
-		a.stopControl() // first: a request waiting on the app's goroutine would hang once it ends
+		a.stopControl() // first: no new request gets in (and controlPlayItem refuses once quitting)
 		a.keepPlace()   // quitting mid-movie: on from there next time
 		a.save()
 		a.player.Stop()

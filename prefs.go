@@ -93,7 +93,7 @@ func (a *App) Prefs() Prefs {
 		p = Prefs{Countdown: float64(a.cfg.Countdown), Skip: float64(a.cfg.Skip), Bitrate: kbps(a.cfg.Bitrate), Preset: a.cfg.Preset,
 			OpenRouterPorts: a.cfg.OpenRouterPorts, MaxViewers: int(a.cfg.MaxViewers), CacheGB: float64(a.cfg.CacheGB), Accounts: a.accounts(),
 			Sealed: a.party != nil && a.party.sealed, CheckUpdates: a.cfg.CheckUpdates, InstallUpdates: a.cfg.InstallUpdates,
-			Notify: a.cfg.Notify, Control: a.cfg.Control, Update: a.updateStatus()}
+			Notify: a.cfg.Notify, Control: a.cfg.Control && a.control != nil, Update: a.updateStatus()}
 		if it := a.current; it != nil && a.phase == "movie" && it.kind() == "video" {
 			p.SoundFor, p.Sound = displayTitle(it.Path), it.Sound
 		}
@@ -127,7 +127,7 @@ func (a *App) SetPrefs(p Prefs) string {
 			result = "The party is sealed: open it first"
 			return
 		}
-		if p.Control != a.cfg.Control {
+		if p.Control != a.cfg.Control || (p.Control && a.control == nil) {
 			a.cfg.Control = p.Control
 			if !p.Control {
 				a.stopControl()
