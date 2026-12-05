@@ -50,13 +50,33 @@ func (f installedFiles) Open(name string) (fs.File, error) {
 	return f.disk.Open(name)
 }
 
+// loopbackFree says whether another program answers on 127.0.0.1 at the site's port: the
+// tunnel goes there (tunnelOrigin), and macOS lets the site listen on every address beside
+// it, the more specific listener taking loopback's connections, so the link would reach
+// that program and not the site
+func loopbackFree(port int) error {
+	l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return fmt.Errorf("another program answers on 127.0.0.1:%d, where the link goes: quit it and press Play again (%w)", port, err)
+	}
+	return l.Close()
+}
+
 func (h *Host) startWeb() error {
-	l, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", h.HTTPPort))
+	l, err := listenEverywhere(h.HTTPPort)
 	if err != nil {
 		return fmt.Errorf("the viewer site did not start: %w", err)
 	}
 	h.serve(l)
 	return nil
+}
+
+// listenEverywhere: the site's port on every address, once loopback's is free
+func listenEverywhere(port int) (net.Listener, error) {
+	if err := loopbackFree(port); err != nil {
+		return nil, err
+	}
+	return net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
 }
 
 // serve: the site, answering on l

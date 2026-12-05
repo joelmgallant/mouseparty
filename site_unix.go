@@ -35,7 +35,7 @@ type siteLink struct {
 }
 
 func takeSitePort(port int) (net.Listener, error) {
-	return net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
+	return listenEverywhere(port)
 }
 
 func newSiteLink(l net.Listener) (*siteLink, error) {

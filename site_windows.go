@@ -30,7 +30,7 @@ func (p sitePort) Close() error              { return nil }
 func (p sitePort) Addr() net.Addr            { return &net.TCPAddr{IP: net.IPv4zero, Port: p.port} }
 
 func takeSitePort(port int) (net.Listener, error) {
-	l, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
+	l, err := listenEverywhere(port)
 	if err != nil {
 		return nil, err
 	}
